@@ -1,0 +1,6 @@
+# dsh-cb-subagents bundle patch —— 只挂载 host 半，注册 4 个工具。
+# Phase 2 会增加 client 半（面板），届时通过 package.json 的 dsh.client 清单发现。
+- insert:
+    - id: dsh-cb-subagents
+      name: dsh-cb-subagents
+      config: {}
