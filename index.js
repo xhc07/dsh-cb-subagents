@@ -47,22 +47,57 @@ const PRESETS = [
   { id: 'qoder-cn', name: 'Qoder CN', command: 'qoderclicn', args: ['--acp'] },
 ]
 const AGENTS_FILE = join(STATE_DIR, 'agents.json')
+/** dsh-ntr's own roster: whoever is configured there is drivable here too. */
+const NTR_STATE_FILE = join(DSH_HOME, 'dsh-ntr', 'agents.json')
+
+function loadNtrRoster() {
+  try {
+    if (!existsSync(NTR_STATE_FILE)) return { agents: [], defaultId: undefined }
+    const parsed = JSON.parse(readFileSync(NTR_STATE_FILE, 'utf8'))
+    const agents = (Array.isArray(parsed?.agents) ? parsed.agents : [])
+      .filter(row => typeof row?.id === 'string' && typeof row?.command === 'string' && row.command !== '')
+      .map(row => ({
+        id: row.id,
+        name: typeof row.title === 'string' && row.title !== '' ? row.title : row.id,
+        command: row.command,
+        args: Array.isArray(row.args) ? row.args.map(String) : [],
+        env: row.env !== null && typeof row.env === 'object' && !Array.isArray(row.env) ? row.env : undefined,
+        cwd: typeof row.cwd === 'string' && row.cwd !== '' ? row.cwd : undefined,
+      }))
+    const defaultId = typeof parsed?.defaultAgentId === 'string' && parsed.defaultAgentId !== ''
+      ? parsed.defaultAgentId
+      : undefined
+    return { agents, defaultId }
+  } catch {
+    return { agents: [], defaultId: undefined }
+  }
+}
 
 function loadAgents() {
-  let extra = []
+  const byId = new Map(PRESETS.map(agent => [agent.id, agent]))
+  // dsh-ntr's roster wins over our built-in presets: its agent defs carry the
+  // user's real command line, env and title.
+  for (const agent of loadNtrRoster().agents) byId.set(agent.id, agent)
+  // Per-delegate overrides for this plugin only.
   try {
     if (existsSync(AGENTS_FILE)) {
       const parsed = JSON.parse(readFileSync(AGENTS_FILE, 'utf8'))
       if (Array.isArray(parsed?.agents)) {
-        extra = parsed.agents.filter(row => typeof row?.id === 'string' && typeof row?.command === 'string')
+        for (const row of parsed.agents) {
+          if (typeof row?.id !== 'string' || typeof row?.command !== 'string') continue
+          const args = Array.isArray(row.args) ? row.args.map(String) : []
+          byId.set(row.id, {
+            id: row.id,
+            name: typeof row.name === 'string' ? row.name : row.id,
+            command: row.command,
+            args,
+            env: row.env !== null && typeof row.env === 'object' && !Array.isArray(row.env) ? row.env : undefined,
+            cwd: typeof row.cwd === 'string' ? row.cwd : undefined,
+          })
+        }
       }
     }
   } catch { /* a broken override file must not stop the plugin */ }
-  const byId = new Map(PRESETS.map(agent => [agent.id, agent]))
-  for (const row of extra) {
-    const args = Array.isArray(row.args) ? row.args.map(String) : []
-    byId.set(row.id, { id: row.id, name: typeof row.name === 'string' ? row.name : row.id, command: row.command, args })
-  }
   return byId
 }
 
@@ -81,7 +116,7 @@ function tail(text, max = 20_000) {
 
 /** One delegated CodeBuddy session and everything we know about it. */
 class Delegate {
-  constructor({ id, name, cwd, acpSessionId, status, createdAt, lastActivityAt, transcript, turns, lastText, sessionId, agentId, agentName, command, args }) {
+  constructor({ id, name, cwd, acpSessionId, status, createdAt, lastActivityAt, transcript, turns, lastText, sessionId, agentId, agentName, command, args, env }) {
     this.id = id
     this.name = name
     this.cwd = cwd
@@ -91,6 +126,7 @@ class Delegate {
     this.agentName = typeof agentName === 'string' && agentName !== '' ? agentName : this.agentId
     this.command = typeof command === 'string' && command !== '' ? command : COMMAND
     this.args = Array.isArray(args) ? args.map(String) : ARGS
+    this.env = env !== null && typeof env === 'object' && !Array.isArray(env) ? env : undefined
     this.acpSessionId = acpSessionId ?? null
     this.status = status ?? 'idle'
     this.createdAt = createdAt ?? now()
@@ -167,6 +203,7 @@ class DelegateManager {
         agentName: delegate.agentName,
         command: delegate.command,
         args: delegate.args,
+        env: delegate.env,
         acpSessionId: delegate.acpSessionId,
         status: delegate.running ? 'running' : delegate.status,
         createdAt: delegate.createdAt,
@@ -185,7 +222,7 @@ class DelegateManager {
 
   require(id) {
     const delegate = this.delegates.get(id)
-    if (delegate === undefined) throw new Error(`找不到子代理 ${id}（用 cb_list 看现有 id）`)
+    if (delegate === undefined) throw new Error(`找不到子智能体 ${id}（用 ntr_status 看现有 id）`)
     return delegate
   }
 
@@ -200,6 +237,7 @@ class DelegateManager {
     const client = new AcpClient({
       command: delegate.command,
       args: delegate.args,
+      env: delegate.env === undefined ? process.env : { ...process.env, ...delegate.env },
       cwd: delegate.cwd,
       onUpdate: (params) => this.onUpdate(delegate, params),
       onPermission: () => 'allow',
@@ -259,7 +297,7 @@ class DelegateManager {
 
   /** Run one turn on a delegate and fold the streamed answer into a result. */
   async runTurn(delegate, text, options = {}) {
-    if (delegate.running) throw new Error(`子代理 ${delegate.id} 正在执行，先 cb_cancel 或等它结束`)
+    if (delegate.running) throw new Error(`子代理 ${delegate.id} 正在执行，先 ntr_cancel 或等它结束`)
     if (this.liveCount() >= MAX_LIVE) throw new Error(`同时最多 ${MAX_LIVE} 个子代理在跑，先等一个结束`)
     delegate.running = true
     delegate.status = 'running'
@@ -308,10 +346,11 @@ class DelegateManager {
 
   async create({ task, name, cwd, sessionId, agent }) {
     const id = shortId()
-    const workingDir = cwd ?? this.ctx.get?.('agent')?.session?.header?.cwd ?? process.cwd()
+    const workingDir = cwd ?? chosenDefaultCwd(agent) ?? this.ctx.get?.('agent')?.session?.header?.cwd ?? process.cwd()
     if (!isAbsolute(workingDir) || !existsSync(workingDir)) throw new Error(`工作目录不可用：${workingDir}`)
     const agents = loadAgents()
-    const chosen = agents.get(agent ?? process.env.CB_SUBAGENT_AGENT ?? 'codebuddy')
+    const roster = loadNtrRoster()
+    const chosen = agents.get(agent ?? roster.defaultId ?? process.env.CB_SUBAGENT_AGENT ?? 'codebuddy')
     if (chosen === undefined) {
       throw new Error(`未知 agent "${String(agent)}"；可用：${[...agents.keys()].join(', ')}`)
     }
@@ -324,6 +363,7 @@ class DelegateManager {
       agentName: chosen.name,
       command: chosen.command,
       args: chosen.args,
+      env: chosen.env,
     })
     this.delegates.set(id, delegate)
     const result = await this.runTurn(delegate, task)
@@ -365,6 +405,14 @@ class DelegateManager {
     }
     this.save()
   }
+}
+
+function chosenDefaultCwd(agentId) {
+  try {
+    const agents = loadAgents()
+    const row = agents.get(agentId ?? loadNtrRoster().defaultId ?? '')
+    return row?.cwd
+  } catch { return undefined }
 }
 
 function delegateNamePrefix() {
@@ -448,21 +496,21 @@ function renderText(result) {
   if (row.kind === 'error') return [{ type: 'text', text: `失败：${String(row.error ?? '')}` }]
   lines.push(`【${String(row.name ?? row.delegateId ?? '')} · ${String(row.stopReason ?? '')} · ${String(row.turns ?? '')} 轮 · ${Math.round(Number(row.durationMs ?? 0) / 1000)}s】`)
   lines.push(String(row.text ?? ''))
-  lines.push(`id=${String(row.delegateId ?? '')}（追问用 cb_send）`)
+  lines.push(`id=${String(row.delegateId ?? '')}（追问用 ntr_send）`)
   return [{ type: 'text', text: lines.join('\n') }]
 }
 
 function delegateTool(manager) {
   return {
-    name: 'cb_delegate',
-    description: '把一个任务交给 CodeBuddy 子代理执行，并在它跑完后拿到结果。之后可以用 cb_send 对同一个 CodeBuddy 会话继续追问，用 cb_status 看过程。走官方 CodeBuddy CLI（ACP），消耗 CodeBuddy 额度而非 DSH。',
+    name: 'ntr_delegate',
+    description: '把一个任务交给 NTR 里的某个 ACP agent 作为子智能体执行，跑完拿到结果；之后可以用 ntr_send 对同一个会话继续追问，用 ntr_status 看过程。agent 取自 dsh-ntr 的注册表（默认用它的默认 agent），走官方 CLI 的 ACP，消耗该 agent 的额度而非 DSH。',
     parameters: {
       type: 'object',
       properties: {
         task: { type: 'string', description: '完整任务描述；子代理看不到本会话上下文' },
         name: { type: 'string', description: '可选的名字，便于后续识别' },
         cwd: { type: 'string', description: '可选的工作目录（绝对路径）；默认当前会话的工作目录' },
-        agent: { type: 'string', description: '可选：ACP agent id，默认 codebuddy；可用 pi/claude/codex/opencode/qoder 等，见 cb_status 的 agentName' },
+        agent: { type: 'string', description: '可选：ACP agent id，默认 codebuddy；可用 pi/claude/codex/opencode/qoder 等，见 ntr_status 的 agentName' },
       },
       required: ['task'],
     },
@@ -498,12 +546,12 @@ function delegateTool(manager) {
 
 function sendTool(manager) {
   return {
-    name: 'cb_send',
-    description: '对已存在的 CodeBuddy 子代理继续追问（同一个会话，上下文保留），返回它的回答。',
+    name: 'ntr_send',
+    description: '对已存在的 NTR 子智能体继续追问（同一个 ACP 会话，上下文保留），返回它的回答。',
     parameters: {
       type: 'object',
       properties: {
-        delegateId: { type: 'string', description: 'cb_delegate 返回的 id' },
+        delegateId: { type: 'string', description: 'ntr_delegate 返回的 id' },
         message: { type: 'string', description: '要发送的内容' },
       },
       required: ['delegateId', 'message'],
@@ -534,8 +582,8 @@ function sendTool(manager) {
 
 function statusTool(manager) {
   return {
-    name: 'cb_status',
-    description: '查看 CodeBuddy 子代理的状态与最近过程（工具调用、计划、最近一次回答）。不传 id 时返回全部。',
+    name: 'ntr_status',
+    description: '查看 NTR 子智能体的状态与最近过程（工具调用、计划、最近一次回答）。不传 id 时返回全部。',
     parameters: {
       type: 'object',
       properties: {
@@ -576,11 +624,11 @@ function statusTool(manager) {
 
 function cancelTool(manager) {
   return {
-    name: 'cb_cancel',
-    description: '取消 CodeBuddy 子代理当前正在执行的一轮。',
+    name: 'ntr_cancel',
+    description: '取消 NTR 子智能体当前正在执行的一轮。',
     parameters: {
       type: 'object',
-      properties: { delegateId: { type: 'string', description: 'cb_delegate 返回的 id' } },
+      properties: { delegateId: { type: 'string', description: 'ntr_delegate 返回的 id' } },
       required: ['delegateId'],
     },
     output: {
@@ -604,5 +652,5 @@ export function apply(ctx) {
     for (const dispose of disposers) { try { dispose() } catch { /* gone */ } }
     manager.dispose()
   })
-  ctx.logger?.('dsh-cb-subagents')?.info?.('ready: tools + /cb-subagents panel routes')
+  ctx.logger?.('dsh-cb-subagents')?.info?.('ready: ntr_delegate / ntr_send / ntr_status / ntr_cancel + /cb-subagents panel routes')
 }
