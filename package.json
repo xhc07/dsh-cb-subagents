@@ -1,6 +1,6 @@
 {
   "name": "dsh-cb-subagents",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "private": true,
   "type": "module",
   "description": "把 CodeBuddy Code 当成 DSH 里的可追问子代理：cb_delegate 起任务、cb_send 追问、cb_status 看过程。走官方 CLI 的 ACP 协议，消耗 CodeBuddy 额度而非 DSH。",
