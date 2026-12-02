@@ -1,15 +1,17 @@
-# dsh-cb-subagents
+# dsh-cb-subagents · NTR 子智能体
 
-把 **CodeBuddy Code** 当成 DSH 里的"可追问子代理"：派任务、看过程、继续追问——全程走官方 CLI 的 ACP 协议，消耗 **CodeBuddy 的额度**（免费/赠金模型照常生效），不占 DSH 的 token。
+把 **dsh-ntr 注册表里的任意 ACP agent**（CodeBuddy / Pi / Claude Code / Codex / OpenCode / Qoder …）当成 DSH 里的"可追问子智能体"：派任务、看过程、继续追问。走官方 CLI 的 ACP 协议，消耗**该 agent 的额度**，不占 DSH 的 token。
+
+agent 列表直接读 `~/.dsh/dsh-ntr/agents.json`：你在 NTR 设置里配了哪些，这里就能派哪些；默认 agent 也跟随 NTR 的 `defaultAgentId`。`~/.dsh/cb-subagents/agents.json` 可再覆盖/新增。
 
 ## 用法
 
 | 工具 | 作用 |
 |---|---|
-| `cb_delegate(task, name?, cwd?)` | 起一个 CodeBuddy 会话并跑当前任务，返回结果与 `delegateId` |
-| `cb_send(delegateId, message)` | 对**同一个** CodeBuddy 会话继续追问（上下文保留） |
-| `cb_status(delegateId?)` | 看状态与最近过程（工具调用、计划、最近回答） |
-| `cb_cancel(delegateId)` | 取消当前这一轮 |
+| `ntr_delegate(task, agent?, name?, cwd?)` | 起一个 ACP 会话并跑当前任务，返回结果与 `delegateId` |
+| `ntr_send(delegateId, message)` | 对**同一个**会话继续追问（上下文保留） |
+| `ntr_status(delegateId?)` | 看状态与最近过程 |
+| `ntr_cancel(delegateId)` | 取消当前这一轮 |
 
 会话标题旁的操作区里、**「标准模式」与「移动到工作区」之间**的 **⚡ 子代理** 小按钮：点开是一个下浮面板（吸附在按钮下方），列出所有委派的状态、轮数、工具调用流，底部输入框可直接追问，不需要经过主模型。
 
