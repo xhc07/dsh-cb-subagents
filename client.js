@@ -1,7 +1,7 @@
 /**
  * dsh-cb-subagents — client half.
  *
- * Header chip ("⚡ CodeBuddy 子智能体") between the agent-preset chip and
+ * Header chip ("⚡ NTR 子智能体") between the agent-preset chip and
  * "移动到工作区", opening a popover with one block per DSH Session's delegates.
  *
  * Transcript rendering: conversation bubbles (user right, agent left) with tool
@@ -181,10 +181,10 @@ window.__ModuleLoader__.load({
               key: entry.id ?? itemIndex,
               role: 'agent',
               entry,
-              label: agentName ?? 'CodeBuddy',
+              label: agentName ?? 'agent',
             })
           }
-          if (entry.kind === 'error') return h(Bubble, { key: entry.id ?? itemIndex, role: 'error', entry, label: agentName ?? 'CodeBuddy' })
+          if (entry.kind === 'error') return h(Bubble, { key: entry.id ?? itemIndex, role: 'error', entry, label: agentName ?? 'agent' })
           if (entry.kind === 'tool') return h(ToolRow, { key: entry.id ?? entry.toolCallId ?? itemIndex, entry })
           return h(NoteRow, { key: entry.id ?? itemIndex, entry })
         }),
@@ -228,7 +228,7 @@ window.__ModuleLoader__.load({
             fontSize: 10, lineHeight: '15px', padding: '0 5px', borderRadius: 4,
             border: `1px solid ${T.border}`, color: T.muted, flex: '0 0 auto',
           },
-        }, item.agentName ?? 'CodeBuddy'),
+        }, item.agentName ?? 'agent'),
         h('span', { style: { color: T.muted } }, `${STATUS_TEXT[item.status] ?? item.status} · ${item.turns} 轮 · ${timeOf(item.lastActivityAt)}`),
         h('span', { style: { color: T.muted, marginLeft: 'auto' } }, open ? '▾' : '▸'),
         ),
@@ -380,7 +380,7 @@ window.__ModuleLoader__.load({
         type: 'button',
         ref: chipRef,
         onClick: () => setOpen(value => !value),
-        title: 'CodeBuddy 子智能体',
+        title: 'NTR 子智能体',
         'aria-expanded': open,
         style: {
           display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 1, minWidth: 0,
@@ -392,7 +392,7 @@ window.__ModuleLoader__.load({
         },
       },
       h('span', { 'aria-hidden': true }, '⚡'),
-      h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 150 } }, 'CodeBuddy 子智能体'),
+      h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 150 } }, 'NTR 子智能体'),
       h('span', {
         style: {
           minWidth: 16, height: 16, padding: '0 5px', borderRadius: 8, fontSize: 11,
@@ -407,7 +407,7 @@ window.__ModuleLoader__.load({
         h('div', {
           ref: panelRef,
           role: 'dialog',
-          'aria-label': 'CodeBuddy 子智能体',
+          'aria-label': 'NTR 子智能体',
           style: {
             position: 'fixed', left: anchor.left, top: anchor.top, width: PANEL_WIDTH,
             maxHeight: '64vh', overflowY: 'auto', zIndex: 2147483000,
@@ -417,7 +417,7 @@ window.__ModuleLoader__.load({
           },
         },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0 6px' } },
-          h('span', { style: { fontWeight: 600 } }, '⚡ CodeBuddy 子智能体'),
+          h('span', { style: { fontWeight: 600 } }, '⚡ NTR 子智能体'),
           h('span', { style: { color: T.muted } }, `本会话 ${items.length} 个${running > 0 ? ` · ${running} 运行中` : ''}`),
           h('button', {
             type: 'button',
@@ -427,7 +427,7 @@ window.__ModuleLoader__.load({
         ),
         error !== null && h('div', { style: { color: T.danger, fontSize: 11, padding: '2px 0' } }, error),
         items.length === 0
-          ? h('div', { style: { color: T.muted, fontSize: 12, padding: '10px 0' } }, '本会话还没有子智能体。让我用 cb_delegate 派一个。')
+          ? h('div', { style: { color: T.muted, fontSize: 12, padding: '10px 0' } }, '本会话还没有子智能体。让我用 ntr_delegate 派一个（agent 取自 NTR 注册表）。')
           : items.map(item => h(DelegateRow, {
             key: item.id,
             item,
