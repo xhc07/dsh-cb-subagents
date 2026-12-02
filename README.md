@@ -38,3 +38,15 @@ agent 列表直接读 `~/.dsh/dsh-ntr/agents.json`：你在 NTR 设置里配了�
 ```bash
 dsh plugin --profile desktop add "file:$HOME/Documents/dsh-plugins/dsh-cb-subagents-0.2.4.tgz"
 ```
+
+## Windows 支持
+
+Windows 上 npm/pnpm 生成的 CLI 入口是 `.cmd` 垫片（`codebuddy.cmd`、`npx.cmd`），而 Node 的 `spawn` 不能直接执行 `.cmd`（自 CVE-2024-27980 起刻意收紧，会抛 `spawn EINVAL`）。本插件用 `lib/launch.js` 处理：
+
+- `.cmd` / `.bat` → 经 `cmd.exe /d /s /c` 启动，命令行自行转义（不用 `shell: true`，避免含空格路径被拆坏）
+- 取消时用 `taskkill /T /F` 杀整棵进程树（否则真正的 agent 会变成孤儿）
+- `.exe` 与 POSIX 可执行文件行为不变
+
+**注意**：裸命令名在 Windows 上不会被补成 `.cmd`（Node 只尝试 `.exe`）。要让 `claude` / `codex` 这类 `npx` 预设可用，请在 `agents.json` 里显式写 `npx.cmd`。
+
+> 该修复由 Windows 侧 DSH 的诊断与实测提供（复现、根因、21 项断言、真实 spawn 验证），本仓库只是合入并补了文档。
